@@ -1933,9 +1933,10 @@ function action(x,y,w,h,text,fn,accent=false,z=21){
  button(x,y,w,h,fn)
 }
 let hover={x:-1,y:-1}
-const saveKeys=['tide6']
-let activeSlot=0
-function slotData(){return localStorage.getItem(saveKeys[0])??localStorage.getItem('tide3')}
+// All games under the same Pages host share localStorage. Keep this ID stable across releases.
+const storagePrefix='tidal-hunt:'
+const mainKey=storagePrefix+'main',backupKey=storagePrefix+'recovery'
+const archivePrefix=storagePrefix+'archive:'
 function titleScreen(){
  const cx=380
  const scale=Math.max(1440/cover.width,810/cover.height)
@@ -3821,14 +3822,19 @@ function importSave(old){
  p.sets=p.sets.map((_,i)=>safeSet(old.sets?.[i]))
  return repaired
 }
-const backupKey='tide6-recovery'
 let lastMain=null,nextBackup=0,backupFailed=false,canRestore=false,saveWarning=''
 function readProgress(){
  storageOK=true;canRestore=backupFailed=false;saveWarning='';nextBackup=0
  try{
-  lastMain=localStorage.getItem(saveKeys[activeSlot])
-  const raw=lastMain??(localStorage.getItem(backupKey)===null?localStorage.getItem('tide3'):null)
-  if(raw===null&&!localStorage.getItem(backupKey))return
+  lastMain=localStorage.getItem(mainKey)
+  // Never resurrect a stale legacy main over a newer recovery snapshot.
+  let raw=lastMain,copy=localStorage.getItem(backupKey)
+  if(raw===null&&copy===null){
+   raw=localStorage.getItem('tide6')
+   copy=localStorage.getItem('tide6-recovery')
+   if(raw===null&&copy===null)raw=localStorage.getItem('tide3')
+  }
+  if(raw===null&&copy===null)return
   let old
   try{
    old=JSON.parse(raw)
@@ -3839,14 +3845,13 @@ function readProgress(){
    if(!old||!['gold','gem','charts','lv','count','parts'].some(k=>Object.hasOwn(old,k)))throw Error('无进度数据')
    const repaired=importSave(old)
    if(lastMain!==null&&(repaired||!(old.version>=10))){
-    try{localStorage.setItem('tideBackup-'+Date.now(),raw)}
+    try{localStorage.setItem(archivePrefix+Date.now(),raw)}
     catch{storageOK=false;saveWarning='无法备份原档，本局暂停保存，请检查存储空间'}
    }
    return repaired
   }catch(err){
    storageOK=false;saveWarning='存档读取失败，已保留原档'
    p=JSON.parse(clean)
-   const copy=localStorage.getItem(backupKey)
    if(!copy)return
    const data=JSON.parse(copy)
    if(data.version!==10||!Array.isArray(data.charts)||!Number.isSafeInteger(data.gold)||importSave(data)){
@@ -3862,10 +3867,10 @@ function readProgress(){
 function restoreBackup(){
  if(!canRestore||mode!=='main')return
  try{
-  if(localStorage.getItem(saveKeys[activeSlot])!==lastMain){
+  if(localStorage.getItem(mainKey)!==lastMain){
    canRestore=false;saveWarning='存档已在别处更新，请返回主页重新读取';return
   }
-  if(lastMain!==null)localStorage.setItem('tideBackup-'+Date.now(),lastMain)
+  if(lastMain!==null)localStorage.setItem(archivePrefix+Date.now(),lastMain)
   storageOK=true;canRestore=false;save()
   if(storageOK)say('已恢复存档')
  }catch{saveWarning='恢复失败，请检查存储空间，原档已保留'}
@@ -4266,7 +4271,7 @@ function save(){
  if(mode==='full')return saveTest()
  if(mode!=='main'||!storageOK||fault)return
  try{
-  const key=saveKeys[activeSlot]
+  const key=mainKey
   if(localStorage.getItem(key)!==lastMain){
    storageOK=false;saveWarning='存档已在别处更新，请返回主页重新读取'
    return
